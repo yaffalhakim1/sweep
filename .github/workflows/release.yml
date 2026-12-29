@@ -91,7 +91,7 @@ jobs:
         run: go tool mygo build -platform "windows/amd64,windows/arm64"
 
       # Both architectures produce a file called Sweep.exe and one called
-      # "Sweep Setup <version> <arch>.exe", so the executables are renamed
+      # "sweep-setup-<version>-<arch>.exe", so the executables are renamed
       # per architecture before they are published; a release cannot hold
       # two assets with the same name.
       #
@@ -108,9 +108,9 @@ jobs:
           New-Item -ItemType Directory -Force dist | Out-Null
           foreach ($arch in "amd64", "arm64") {
             $dir = "build/windows-$arch"
-            Copy-Item "$dir/Sweep Setup $version $arch.exe" "dist/Sweep-$version-windows-$arch-setup.exe"
+            Copy-Item "$dir/sweep-setup-$version-$arch.exe" "dist/Sweep-$version-windows-$arch-setup.exe"
             Copy-Item "$dir/Sweep.exe" "dist/Sweep-$version-windows-$arch.exe"
-            Copy-Item "$dir/Sweep Setup $version $arch.exe" "dist/Sweep-windows-$arch-setup.exe"
+            Copy-Item "$dir/sweep-setup-$version-$arch.exe" "dist/Sweep-windows-$arch-setup.exe"
           }
           Copy-Item "dist/Sweep-windows-amd64-setup.exe" "dist/Sweep-setup.exe"
           Get-ChildItem dist | Select-Object Name, Length | Format-Table
