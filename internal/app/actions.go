@@ -69,12 +69,19 @@ func (a *App) ResetRoot() { a.SetRoots(nil) }
 
 // Toggle chooses or unchoses one artifact.
 func (a *App) Toggle(path string) {
+	a.status = ""
 	if a.selected[path] {
 		delete(a.selected, path)
 		return
 	}
 	a.selected[path] = true
 }
+
+// Rescan starts a fresh scan of the current target.
+func (a *App) Rescan() { a.StartScan() }
+
+// Show switches to a page by name, for the window's menu.
+func (a *App) Show(page Page) { a.goTo(page) }
 
 // selection returns the chosen artifacts and their total size.
 func (a *App) selection() ([]scan.Artifact, int64) {
@@ -98,6 +105,7 @@ func (a *App) chosenArtifacts() []scan.Artifact {
 
 // SelectAll chooses every artifact currently shown.
 func (a *App) SelectAll() {
+	a.status = ""
 	for _, art := range a.shown {
 		a.selected[art.Path] = true
 	}
@@ -105,6 +113,7 @@ func (a *App) SelectAll() {
 
 // ClearSelection unchoses everything.
 func (a *App) ClearSelection() {
+	a.status = ""
 	clear(a.selected)
 }
 
@@ -144,6 +153,9 @@ func (a *App) Clean() {
 			a.removing = false
 			a.removed, a.total = 0, 0
 			a.selected = map[string]bool{}
+			// The rescan clears the status, so it starts first and the result
+			// goes in the footer after it, where the user can read it.
+			a.StartScan()
 			switch {
 			case len(res.Failures) > 0 && res.Removed == 0:
 				a.status = fmt.Sprintf("Could not remove %s: %v",
@@ -155,10 +167,6 @@ func (a *App) Clean() {
 				a.status = fmt.Sprintf("Freed %s from %d folders",
 					scan.HumanBytes(res.Freed), res.Removed)
 			}
-			// The rescan starts from the main thread, which is where the
-			// app's state belongs: the removal ran elsewhere, but
-			// everything the window shows is written here.
-			a.StartScan()
 		})
 	}()
 }

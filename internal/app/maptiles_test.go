@@ -27,7 +27,7 @@ func TestMapPageFitsOneScreen(t *testing.T) {
 
 	// The inspector is the last thing on the page and the thing that gets
 	// clipped, so its bottom edge is the test.
-	inspector, ok := tt.Find("Open in Explorer")
+	inspector, ok := tt.Find(revealLabel())
 	if !ok {
 		t.Fatal("the inspector is missing")
 	}
@@ -50,7 +50,7 @@ func TestMapPageFitsOneScreen(t *testing.T) {
 	// map, or the project it describes, is off screen.
 	tt.Scroll(600, 400, 0, -400)
 	tt.Frame()
-	after, ok := tt.Find("Open in Explorer")
+	after, ok := tt.Find(revealLabel())
 	if !ok {
 		t.Fatal("the inspector disappeared after scrolling")
 	}
@@ -60,6 +60,37 @@ func TestMapPageFitsOneScreen(t *testing.T) {
 	}
 	t.Logf("partition title y=%.0f, inspector y=%.0f h=%.0f bottom=%.0f",
 		title.Y, inspector.Y, inspector.H, inspector.Y+inspector.H)
+}
+
+// TestMapPageFitsAtMinimumSize is the regression test for the map clipped at
+// the window's own minimum size: the page dropped its summary cards and filter
+// rail rather than letting the inspector fall off the bottom.
+func TestMapPageFitsAtMinimumSize(t *testing.T) {
+	for _, size := range []struct{ w, h int }{{820, 560}, {900, 640}, {1180, 800}} {
+		a := New(Settings{})
+		a.found = realWorld()
+		a.minSize = 0
+		a.refresh()
+		a.page = PageMap
+		a.haveDisk = true
+		a.volume = diskFixture()
+
+		tt := ui.NewTester(a.viewFn, size.w, size.h)
+		tt.SetDark(false)
+		tt.Frame()
+		tt.Frame()
+
+		inspector, ok := tt.Find(revealLabel())
+		if !ok {
+			t.Fatalf("%dx%d: the inspector is missing", size.w, size.h)
+		}
+		if bottom := inspector.Y + inspector.H; bottom > float32(size.h) {
+			t.Errorf("%dx%d: the inspector ends at %.0f, past the window", size.w, size.h, bottom)
+		}
+		if _, ok := tt.Find("Interactive space partition"); !ok {
+			t.Errorf("%dx%d: the partition is missing", size.w, size.h)
+		}
+	}
 }
 
 // TestMapTilesStayInsideTheBox is the regression test for the map that drew

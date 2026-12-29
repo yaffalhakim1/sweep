@@ -34,6 +34,7 @@ func main() {
 			Theme:        a.ViewTheme,
 		})
 		a.SetWindow(shell.Window())
+		setMenu(a)
 		// The sidebar paints its own surface, so the window does not need a
 		// native material behind it. Turning Mica off is what keeps the
 		// column opaque: with it on, the Shell leaves the sidebar transparent
@@ -51,4 +52,43 @@ func main() {
 	if err := mygo.App.Run(); err != nil {
 		log.Fatal(err)
 	}
+}
+
+// setMenu installs the window's menu bar. Every command the window offers is
+// listed here with its shortcut, so the keyboard and the menu agree and the
+// commands stay discoverable on each platform.
+func setMenu(a *app.App) {
+	mygo.App.SetMenu(mygo.NewMenu([]*mygo.MenuItem{
+		{Role: mygo.RoleAppMenu},
+		{Label: "File", Submenu: []*mygo.MenuItem{
+			{Label: "Rescan", Accelerator: "CmdOrCtrl+R", Click: func(*mygo.MenuItem, *mygo.Window) {
+				a.Rescan()
+			}},
+			{Label: "Choose Folder…", Click: func(*mygo.MenuItem, *mygo.Window) {
+				a.ChooseRoot()
+			}},
+			mygo.Separator(),
+			{Role: mygo.RoleClose},
+		}},
+		{Role: mygo.RoleEditMenu},
+		{Label: "View", Submenu: []*mygo.MenuItem{
+			{Label: "Disk Space Map", Accelerator: "CmdOrCtrl+1", Click: func(*mygo.MenuItem, *mygo.Window) {
+				a.Show(app.PageMap)
+			}},
+			{Label: "Build Artifacts", Accelerator: "CmdOrCtrl+2", Click: func(*mygo.MenuItem, *mygo.Window) {
+				a.Show(app.PageArtifacts)
+			}},
+			{Label: "Package Caches", Accelerator: "CmdOrCtrl+3", Click: func(*mygo.MenuItem, *mygo.Window) {
+				a.Show(app.PageCaches)
+			}},
+			{Label: "Settings & Rules", Accelerator: "CmdOrCtrl+4", Click: func(*mygo.MenuItem, *mygo.Window) {
+				a.Show(app.PageSettings)
+			}},
+			mygo.Separator(),
+			{Label: "Switch Appearance", Click: func(*mygo.MenuItem, *mygo.Window) {
+				a.ToggleTheme()
+			}},
+		}},
+		{Role: mygo.RoleWindowMenu},
+	}))
 }

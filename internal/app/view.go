@@ -2,6 +2,8 @@ package app
 
 import (
 	"fmt"
+	"strings"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -42,8 +44,8 @@ func (a *App) applyTheme(c *ui.Context) {
 
 // appearanceButton switches between the light and the dark appearance in one
 // press, which is what a day-to-day user needs; a menu of three choices costs
-// two presses for the same result. The icon shows the appearance in use, so
-// the button reads as a state rather than only as an action.
+// two presses for the same result. The icon names the appearance the press
+// will switch to, the same one the label names, so the two never disagree.
 //
 // It lives beside the app's mark rather than in the page, because it is about
 // the window and not about the disk, and it must not scroll away.
@@ -142,13 +144,21 @@ func (a *App) mark(c *ui.Context) {
 func (a *App) navItem(c *ui.Context, page Page, label string, icon *ui.SVG, bytes int64) {
 	t := c.Theme()
 	chosen := a.page == page
-	row := ui.Row(c).FillWidth().MinWidth(0).AlignItems(ui.Center).Gap(t.Space(2.5)).
-		Padding(t.Space(2), t.Space(2.5)).Radius(t.Radius).Cursor(ui.CursorPointer)
+	// ButtonBase, not Row: a navigation item has to take the keyboard focus and
+	// report itself as a button, and only a focusable clickable element does.
+	row := ui.ButtonBase(c).FillWidth().MinWidth(0).Justify(ui.Start).
+		AlignItems(ui.Center).Gap(t.Space(2.5)).
+		Padding(t.Space(2), t.Space(2.5)).Radius(t.Radius).Cursor(ui.CursorPointer).
+		Transition(ui.ElementTransition{Colors: true, Duration: 120 * time.Millisecond})
 	switch {
 	case chosen:
 		row.Background(t.Accent)
 	case row.Hovered():
 		row.Background(t.Text.Alpha(0.06))
+	}
+	row.Label(label)
+	if chosen {
+		row.Current(ui.CurrentPage)
 	}
 	row.OnClick(func() { a.goTo(page) })
 	row.Children(func() {
@@ -166,7 +176,10 @@ func (a *App) navItem(c *ui.Context, page Page, label string, icon *ui.SVG, byte
 			// of the accent text, so the capsule stays one object.
 			bg, fg := t.Text.Alpha(0.07), t.TextMuted
 			if chosen {
-				bg, fg = t.AccentText.Alpha(0.20), t.AccentText
+				// AccentPressed is the darker accent the theme audit already
+				// clears 4.5:1 with white text on; a white wash over the
+				// accent measured 3.7:1 and dropped the count under the bar.
+				bg, fg = t.AccentPressed, t.AccentText
 			}
 			ui.Box(c).Shrink(0).Padding(1, 7).Radius(999).Background(bg).Children(func() {
 				components.Text(c, scan.HumanBytes(bytes)).FontSize(11).FontWeight(500).
@@ -174,7 +187,6 @@ func (a *App) navItem(c *ui.Context, page Page, label string, icon *ui.SVG, byte
 			})
 		}
 	})
-	row.Label(label)
 }
 
 // goTo changes page. It is the only place the page changes, so a page's own
@@ -184,6 +196,7 @@ func (a *App) goTo(page Page) {
 		return
 	}
 	a.page = page
+	a.status = ""
 	a.saveSettings()
 }
 
@@ -322,13 +335,24 @@ func (a *App) footerBar(c *ui.Context) {
 		BorderWidth(1, 0, 0, 0).BorderColor(t.Border).Children(func() {
 		ui.Row(c).AlignItems(ui.Center).Gap(t.Space(2)).Grow(1).Shrink(1).MinWidth(0).
 			Children(func() {
+				note := a.footNote(len(chosen), total)
 				icon, color := lucide.ShieldCheck(), t.Success
 				if len(chosen) > 0 {
 					icon, color = lucide.Eraser(), t.TextMuted
 				}
+				textColor := t.TextMuted
+				if a.status != "" {
+					// The last action's outcome outranks the standing note, and
+					// the live region announces it to assistive technology.
+					note = a.status
+					icon, color = lucide.CircleCheck(), t.Success
+					if !statusOK(a.status) {
+						icon, color, textColor = lucide.CircleAlert(), t.Danger, t.Danger
+					}
+				}
 				components.Icon(c, icon).Size(15, 15).Shrink(0).TextColor(color)
-				components.Text(c, a.footNote(len(chosen), total)).
-					FontSize(12).TextColor(t.TextMuted).SingleLine().Ellipsis("…")
+				components.Text(c, note).Role(ui.RoleStatus).
+					FontSize(12).TextColor(textColor).SingleLine().Ellipsis("…")
 			})
 		if reveal, ok := a.revealTarget(); ok {
 			if b := components.Button(c, "Reveal", components.ButtonSecondary); b.Clicked() {
@@ -374,7 +398,7 @@ func (a *App) pageTitle() (string, string) {
 	case PageSettings:
 		return "Settings & rules", "What Sweep looks for, and where it looks"
 	default:
-		return "Build artifacts", a.scanNote("largest first, grouped by build system")
+		return "Build artifacts", a.scanNote("largest first")
 	}
 }
 
@@ -411,7 +435,9 @@ func (a *App) viewSwitch(c *ui.Context) {
 			for _, seg := range segments {
 				on := a.page == seg.page
 				b := ui.ButtonBase(c).Padding(t.Space(1), t.Space(2)).Radius(t.Radius).
-					Gap(t.Space(1.5)).AlignItems(ui.Center).Cursor(ui.CursorPointer)
+					Gap(t.Space(1.5)).AlignItems(ui.Center).Cursor(ui.CursorPointer).
+					Role(ui.RoleToggleButton).Checked(on).
+					Transition(ui.ElementTransition{Colors: true, Duration: 120 * time.Millisecond})
 				switch {
 				case on:
 					b.Background(t.Surface).TextColor(t.Text)
@@ -479,6 +505,7 @@ func (a *App) suggest() {
 	if len(shown) == 0 {
 		return
 	}
+	a.status = ""
 	a.selected = map[string]bool{}
 	for _, art := range shown {
 		a.selected[art.Path] = true
@@ -515,4 +542,28 @@ func (a *App) scrollBody(c *ui.Context, build func()) {
 	ui.Scroll(c).FillWidth().FillHeight().Children(func() {
 		ui.Column(c).FillWidth().Gap(cardGap).Children(build)
 	})
+}
+
+// statusOK reports whether a status line reports success, so the footer can
+// pick its icon and colour without parsing the text at every call site.
+func statusOK(status string) bool {
+	for _, prefix := range []string{"Freed", "Nothing to clean"} {
+		if strings.HasPrefix(status, prefix) {
+			return true
+		}
+	}
+	return false
+}
+
+// shortcuts registers the window's commands once per frame. Window shortcuts
+// work whichever region holds the focus, so the sidebar does not swallow them.
+func (a *App) shortcuts(c *ui.Context) {
+	c.OnWindowShortcut(ui.Cmd, ui.KeyF, func() { a.search.Focus(c) })
+	c.OnWindowShortcut(ui.Cmd, ui.KeyR, func() { a.Rescan() })
+	c.OnWindowShortcut(ui.Cmd, ui.KeyA, func() { a.SelectAll() })
+	c.OnWindowShortcut(0, ui.KeyEscape, func() { a.ClearSelection() })
+	c.OnWindowShortcut(ui.Cmd, ui.Key1, func() { a.Show(PageMap) })
+	c.OnWindowShortcut(ui.Cmd, ui.Key2, func() { a.Show(PageArtifacts) })
+	c.OnWindowShortcut(ui.Cmd, ui.Key3, func() { a.Show(PageCaches) })
+	c.OnWindowShortcut(ui.Cmd, ui.Key4, func() { a.Show(PageSettings) })
 }

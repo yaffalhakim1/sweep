@@ -2,7 +2,9 @@ package app
 
 import (
 	"fmt"
+	"runtime"
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -37,7 +39,11 @@ const mapMinHeight = 220
 // guess that drifts is harmless here: it decides one frame, not the layout.
 func mapHeightFor(c *ui.Context) float32 {
 	_, height := c.Size()
-	h := float32(height) - mapPageChrome
+	chrome := float32(mapPageChrome)
+	if mapCompact(c) {
+		chrome = mapCompactChrome
+	}
+	h := float32(height) - chrome
 	return clampFloat(h, mapMinHeight, mapHeight)
 }
 
@@ -46,6 +52,19 @@ func mapHeightFor(c *ui.Context) float32 {
 // partition's title row and padding, the gaps between the cards, the inspector,
 // the footer bar, and the page's bottom padding.
 const mapPageChrome = 66 + 130 + 40 + 34 + 2*cardPad + 96 + 5*cardGap + 58 + pagePad
+
+// mapCompactChrome is mapPageChrome without the summary cards and the filter
+// rail — the two rows the map page drops when the window is too short to hold
+// the whole page, so the partition and the inspector still fit on one screen.
+const mapCompactChrome = mapPageChrome - 130 - 40 - 2*cardGap
+
+// mapCompact reports whether the window is too short for the full map page:
+// the chrome plus the smallest worth-drawing partition. Below that the page
+// would clip the inspector, which is the one control it cannot lose.
+func mapCompact(c *ui.Context) bool {
+	_, height := c.Size()
+	return float32(height) < mapPageChrome+mapMinHeight
+}
 
 // clampFloat bounds v to [lo, hi].
 func clampFloat(v, lo, hi float32) float32 {
@@ -98,7 +117,9 @@ type mapCache struct {
 // screen. That is the whole point of a map.
 func (a *App) mapView(c *ui.Context) {
 	if len(a.shown) == 0 {
-		a.summaryCards(c, nil)
+		if !mapCompact(c) {
+			a.summaryCards(c, nil)
+		}
 		a.empty(c, "Nothing to map: no build output was found here.")
 		return
 	}
@@ -109,9 +130,12 @@ func (a *App) mapView(c *ui.Context) {
 		shown = shown[:limit]
 	}
 
+	compact := mapCompact(c)
 	ui.Column(c).FillWidth().FillHeight().Gap(cardGap).Children(func() {
-		a.summaryCards(c, a.shown)
-		a.filterRail(c, a.shown)
+		if !compact {
+			a.summaryCards(c, a.shown)
+			a.filterRail(c, a.shown)
+		}
 		// The partition takes the room that is left, and the inspector keeps
 		// its own height: a banner clipped by the map would hide the path,
 		// which is the one thing a tile cannot show.
@@ -184,7 +208,6 @@ func (a *App) zoomControls(c *ui.Context, shown, total int) {
 		if b := components.IconButton(c, lucide.RotateCcw(), "Reset the map", components.IconButtonPlain); b.Clicked() {
 			a.mapZoom, a.mapSelected = 0, ""
 		}
-		_ = t
 	})
 }
 
@@ -293,10 +316,11 @@ func (a *App) tile(c *ui.Context, project scan.Project, r ui.Rect) {
 	selected := a.mapSelected == project.Dir
 	hue := KindColor(t.Dark, project.Kind())
 
-	b := ui.ButtonBase(c).Key(project.Dir).Label(project.Name).
+	b := ui.ButtonBase(c.Key(project.Dir)).Label(project.Name).
 		Absolute().Left(r.X).Top(r.Y).Width(r.W).Height(r.H).
 		Padding(t.Space(2.5)).Radius(radiusCard).Clip().
-		Justify(ui.Start).AlignItems(ui.Stretch).Cursor(ui.CursorPointer)
+		Justify(ui.Start).AlignItems(ui.Stretch).Cursor(ui.CursorPointer).
+		Transition(ui.ElementTransition{Colors: true, Duration: 120 * time.Millisecond})
 	b.Background(hue.Alpha(0.10)).Border(1, hue.Alpha(0.22))
 	switch {
 	case chosen:
@@ -331,7 +355,7 @@ func (a *App) tile(c *ui.Context, project scan.Project, r ui.Rect) {
 				})
 				if r.W >= 210 {
 					components.Text(c, scan.HumanBytes(project.Bytes)).FontSize(13).
-						FontWeight(600).TextColor(hue).Shrink(0).SingleLine()
+						FontWeight(600).TextColor(t.Text).Shrink(0).SingleLine()
 				}
 			})
 			ui.Spacer(c)
@@ -385,12 +409,14 @@ func projectFoot(p scan.Project) string {
 	}
 }
 
-// tileAction is the tile's trailing word: what clicking it will do.
+// tileAction is the tile's trailing word: what clicking it will do. It names
+// the inspection the click performs, not the removal it only leads to — a tile
+// that said "Purge" made a selection read as a delete.
 func tileAction(chosen bool) string {
 	if chosen {
-		return "Selected ✓"
+		return "Selected"
 	}
-	return "Purge"
+	return "Inspect"
 }
 
 // isChosen reports whether every artifact of a project is selected, which is
@@ -437,18 +463,25 @@ func (a *App) inspector(c *ui.Context, projects []scan.Project) {
 				ui.Row(c).AlignItems(ui.Center).Gap(t.Space(2)).Wrap().Children(func() {
 					components.Text(c, project.Name).FontSize(14).FontWeight(600).
 						SingleLine().Ellipsis("…").Shrink(1)
-					components.Badge(c, "Safe to clean", components.BadgeOptions{
-						Tone: components.BadgeSuccess,
-						Icon: lucide.ShieldCheck(),
-					})
+					if project.Costly() {
+						components.Badge(c, "Rebuilds next time", components.BadgeOptions{
+							Tone: components.BadgeWarning,
+							Icon: lucide.ShieldCheck(),
+						})
+					} else {
+						components.Badge(c, "Safe to clean", components.BadgeOptions{
+							Tone: components.BadgeSuccess,
+							Icon: lucide.ShieldCheck(),
+						})
+					}
 					components.Text(c, "Size: "+scan.HumanBytes(project.Bytes)).
 						FontSize(11).TextColor(t.TextMuted).Shrink(0)
 				})
-				components.Text(c, project.Dir).FontSize(11).TextColor(t.TextMuted).
-					SingleLine().Ellipsis("…")
+				components.Text(c, elideMiddle(project.Dir, 72)).FontSize(11).TextColor(t.TextMuted).
+					SingleLine().Ellipsis("…").Tooltip(project.Dir)
 			})
 			ui.Row(c).Gap(t.Space(2)).Shrink(0).AlignItems(ui.Center).Children(func() {
-				if b := components.Button(c, "Open in Explorer", components.ButtonSecondary); b.Clicked() {
+				if b := components.Button(c, revealLabel(), components.ButtonSecondary); b.Clicked() {
 					a.Reveal(project.Dir)
 				}
 				label := "Reclaim " + scan.HumanBytes(project.Bytes)
@@ -469,11 +502,24 @@ func (a *App) selectProject(p scan.Project) {
 	if len(p.Artifacts) == 0 {
 		return
 	}
+	a.status = ""
 	a.selected = map[string]bool{}
 	for _, path := range p.Paths() {
 		a.selected[path] = true
 	}
 	a.confirm = true
+}
+
+// revealLabel names the file-manager action on the platform the app runs on.
+func revealLabel() string {
+	switch runtime.GOOS {
+	case "windows":
+		return "Show in Explorer"
+	case "darwin":
+		return "Show in Finder"
+	default:
+		return "Show in Files"
+	}
 }
 
 // projectItems turns projects into the map's items, which is what both the

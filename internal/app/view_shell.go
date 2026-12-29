@@ -11,7 +11,10 @@ import "github.com/egoist/mygo/ui"
 func (a *App) ViewLeft(c *ui.Context) { a.sidebar(c) }
 
 // ViewContent builds the page area. It is the Shell's Content region.
-func (a *App) ViewContent(c *ui.Context) { a.content(c) }
+func (a *App) ViewContent(c *ui.Context) {
+	a.shortcuts(c)
+	a.content(c)
+}
 
 // ViewLeftHeader builds the trailing controls of the sidebar's header. The
 // appearance switch is drawn with the app's mark, so this region stays empty;
@@ -30,6 +33,7 @@ func (a *App) Dark() bool { return a.themeInit && a.theme }
 // The sidebar width is the same constant the Shell is asked for, so a rendered
 // frame matches the real window instead of approximating it.
 func (a *App) viewFn(c *ui.Context) {
+	a.shortcuts(c)
 	a.applyTheme(c)
 	t := c.Theme()
 	ui.Row(c).Fill().Background(t.Background).Children(func() {

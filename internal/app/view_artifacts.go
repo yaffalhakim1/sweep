@@ -2,6 +2,7 @@ package app
 
 import (
 	"fmt"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -44,6 +45,11 @@ func (a *App) summaryCards(c *ui.Context, arts []scan.Artifact) {
 	width, _ := c.Size()
 	content := width - sidebarWidth - 2*pagePad
 	stack := content < 480
+	// Three cards side by side share the content width. Below 620 their labels
+	// no longer fit with the icon box beside them, so the cards drop the icon
+	// and shorten the label instead of stacking: stacking costs the table its
+	// room on a short window.
+	compact := content < 620
 	row := ui.Row(c).FillWidth().Gap(cardGap)
 	if stack {
 		row = ui.Column(c).FillWidth().Gap(cardGap)
@@ -58,19 +64,23 @@ func (a *App) summaryCards(c *ui.Context, arts []scan.Artifact) {
 				panel.Grow(1).Basis(0).MinWidth(0)
 			}
 		}
-		card(func() { a.reclaimableCard(c, arts) })
-		card(func() { a.freeCard(c) })
-		card(func() { a.driveCard(c) })
+		card(func() { a.reclaimableCard(c, arts, compact) })
+		card(func() { a.freeCard(c, compact) })
+		card(func() { a.driveCard(c, compact) })
 	})
 }
 
 // cardHead is the small label and the icon a summary card leads with, so the
-// three cards read as one row of the same object.
-func cardHead(c *ui.Context, label string, icon *ui.SVG) {
+// three cards read as one row of the same object. A compact card drops the
+// icon, which is what frees the room its label needs.
+func cardHead(c *ui.Context, label string, icon *ui.SVG, compact bool) {
 	t := c.Theme()
 	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(t.Space(2)).Children(func() {
 		components.Text(c, label).FontSize(12).FontWeight(500).TextColor(t.TextMuted).
 			Grow(1).SingleLine().Ellipsis("…")
+		if compact {
+			return
+		}
 		ui.Box(c).Size(30, 30).Shrink(0).Radius(8).Center().Background(t.Text.Alpha(0.05)).
 			Children(func() {
 				components.Icon(c, icon).Size(15, 15).TextColor(t.TextMuted)
@@ -79,9 +89,13 @@ func cardHead(c *ui.Context, label string, icon *ui.SVG) {
 }
 
 // reclaimableCard is the total the page can free, with what it is made of.
-func (a *App) reclaimableCard(c *ui.Context, arts []scan.Artifact) {
+func (a *App) reclaimableCard(c *ui.Context, arts []scan.Artifact, compact bool) {
 	t := c.Theme()
-	cardHead(c, "Total reclaimable", lucide.Eraser())
+	label := "Total reclaimable"
+	if compact {
+		label = "Reclaimable"
+	}
+	cardHead(c, label, lucide.Eraser(), compact)
 	components.Text(c, scan.HumanBytes(scan.Total(arts))).FontSize(26).Bold().SingleLine()
 	ui.Row(c).AlignItems(ui.Center).Gap(t.Space(1)).Children(func() {
 		components.Icon(c, lucide.CircleCheck()).Size(13, 13).Shrink(0).TextColor(t.Success)
@@ -92,9 +106,13 @@ func (a *App) reclaimableCard(c *ui.Context, arts []scan.Artifact) {
 }
 
 // freeCard is the disk's free space, which is the number the user came for.
-func (a *App) freeCard(c *ui.Context) {
+func (a *App) freeCard(c *ui.Context, compact bool) {
 	t := c.Theme()
-	cardHead(c, "Free storage", lucide.Gauge())
+	label := "Free storage"
+	if compact {
+		label = "Free"
+	}
+	cardHead(c, label, lucide.Gauge(), compact)
 	if !a.haveDisk {
 		components.Text(c, "—").FontSize(26).Bold()
 		components.Text(c, "No capacity reported for this target").FontSize(12).TextColor(t.TextMuted)
@@ -109,9 +127,13 @@ func (a *App) freeCard(c *ui.Context) {
 // driveCard is which disk is being scanned, and the picker to change it. It
 // is a button rather than a card that happens to contain one, because the
 // whole card is the target a user aims at.
-func (a *App) driveCard(c *ui.Context) {
+func (a *App) driveCard(c *ui.Context, compact bool) {
 	t := c.Theme()
-	cardHead(c, "Active drive", lucide.HardDrive())
+	head := "Active drive"
+	if compact {
+		head = "Drive"
+	}
+	cardHead(c, head, lucide.HardDrive(), compact)
 	label := a.diskLabel()
 	b := ui.ButtonBase(c).FillWidth().Justify(ui.Start).Gap(t.Space(1.5)).
 		Padding(0).Radius(t.Radius).Cursor(ui.CursorPointer)
@@ -231,7 +253,9 @@ func (a *App) filterChip(c *ui.Context, kind scan.Kind, label string, count int)
 	t := c.Theme()
 	on := a.kindFilter == kind
 	b := ui.ButtonBase(c).Padding(t.Space(1), t.Space(2.5)).Radius(999).
-		Gap(t.Space(1.5)).AlignItems(ui.Center).Cursor(ui.CursorPointer).Shrink(0)
+		Gap(t.Space(1.5)).AlignItems(ui.Center).Cursor(ui.CursorPointer).Shrink(0).
+		Role(ui.RoleToggleButton).Checked(on).
+		Transition(ui.ElementTransition{Colors: true, Duration: 120 * time.Millisecond})
 	switch {
 	case on:
 		b.Background(t.Accent).TextColor(t.AccentText)
@@ -248,9 +272,11 @@ func (a *App) filterChip(c *ui.Context, kind scan.Kind, label string, count int)
 	})
 	b.Children(func() {
 		components.Text(c, label).FontSize(12).FontWeight(500).SingleLine()
-		countColor := t.TextMuted.Alpha(0.85)
+		// The count is body text at 11 px, so it needs the full ink: the
+		// alpha-faded variants measured 3.69:1 (chosen) and 3.94:1 (unchosen).
+		countColor := t.TextMuted
 		if on {
-			countColor = t.AccentText.Alpha(0.75)
+			countColor = t.AccentText
 		}
 		components.Text(c, itoa(count)).FontSize(11).TextColor(countColor)
 	})
@@ -389,23 +415,33 @@ func (c columns) fixed() float32 {
 }
 
 // tableToolbar is the strip above the columns: where the rows came from, how
-// many there are, and the bulk selection actions.
+// many there are, the search field, and the bulk selection actions.
 func (a *App) tableToolbar(c *ui.Context, arts []scan.Artifact) {
 	t := c.Theme()
 	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(t.Space(2)).
 		Padding(cardPad, cardPad, t.Space(3), cardPad).Children(func() {
-		ui.Row(c).AlignItems(ui.Center).Gap(t.Space(1)).Shrink(1).MinWidth(0).Children(func() {
-			a.crumb(c, "Sweep")
-			components.Icon(c, lucide.ChevronRight()).Size(12, 12).TextColor(t.TextMuted)
-			a.crumb(c, a.rootLabel())
-			components.Icon(c, lucide.ChevronRight()).Size(12, 12).TextColor(t.TextMuted)
-			components.Text(c, a.pageTitleOnly()).FontSize(12).FontWeight(600).
-				SingleLine().Ellipsis("…")
-		})
+		// The breadcrumb gives way first when the toolbar is narrow: the search
+		// field and the selection actions are what the toolbar is for.
+		width, _ := c.Size()
+		if width-sidebarWidth-2*pagePad >= 620 {
+			ui.Row(c).AlignItems(ui.Center).Gap(t.Space(1)).Shrink(1).MinWidth(0).Children(func() {
+				a.crumb(c, "Sweep")
+				components.Icon(c, lucide.ChevronRight()).Size(12, 12).TextColor(t.TextMuted)
+				a.crumb(c, a.rootLabel())
+				components.Icon(c, lucide.ChevronRight()).Size(12, 12).TextColor(t.TextMuted)
+				components.Text(c, a.pageTitleOnly()).FontSize(12).FontWeight(600).
+					SingleLine().Ellipsis("…")
+			})
+		}
 		ui.Box(c).Padding(1, 6).Radius(6).Background(t.Text.Alpha(0.06)).Shrink(0).Children(func() {
 			ui.Textf(c, "%d found", len(arts)).FontSize(11).TextColor(t.TextMuted)
 		})
 		ui.Spacer(c)
+		search := ui.SearchField(c, &a.query).Placeholder("Search name or path").
+			Label("Search artifacts").Width(190).Shrink(1).Bind(&a.search)
+		if search.Changed() {
+			a.refresh()
+		}
 		chosen := len(a.selected)
 		if chosen > 0 {
 			ui.Textf(c, "%s selected", plural(chosen, "folder", "folders")).
@@ -473,56 +509,69 @@ func (a *App) tableHeader(c *ui.Context, cols columns) {
 				continue
 			}
 			on := a.order.sort == col.key
-			b := ui.ButtonBase(c).Gap(t.Space(1)).AlignItems(ui.Center).
-				Padding(t.Space(1), 0).Cursor(ui.CursorPointer).Shrink(0)
-			b.Label("Sort by " + col.title)
-			b.OnClick(func() {
-				if a.order.sort == col.key {
-					a.order.ascending = !a.order.ascending
+			dir := ui.SortNone
+			if on {
+				if a.order.ascending {
+					dir = ui.SortAscending
 				} else {
-					a.order.sort, a.order.ascending = col.key, defaultAscending(col.key)
+					dir = ui.SortDescending
 				}
-				a.tableKey = ""
-			})
-			b.Children(func() {
-				color := t.TextMuted
-				if on {
-					color = t.Text
-				}
-				// An end-aligned column leads with its arrow so the label still
-				// ends at the column's edge: an arrow after the label would
-				// shift every title 15px left of the values beneath it.
-				end := col.key == sortSize || col.key == sortModified
-				arrow := func() {
-					if !on {
-						return
-					}
-					icon := lucide.ArrowUp()
-					if !a.order.ascending {
-						icon = lucide.ArrowDown()
-					}
-					components.Icon(c, icon).Size(11, 11).Shrink(0).TextColor(color)
-				}
-				if end {
-					arrow()
-				}
-				components.Text(c, col.title).FontSize(11).FontWeight(500).
-					SingleLine().TextColor(color)
-				if !end {
-					arrow()
-				}
-			})
-			// One width per column, from the same constants the cells use.
+			}
+			// The header cell carries the column role and the sort state;
+			// the button inside sorts, so a screen reader hears both.
+			cell := ui.Row(c).Role(ui.RoleColumnHeader).Sort(dir).
+				AlignItems(ui.Center).Shrink(0)
 			switch col.key {
 			case sortName:
-				b.Basis(0).Grow(1).Shrink(1).MinWidth(0).Justify(ui.Start)
+				cell.Basis(0).Grow(1).Shrink(1).MinWidth(0).Justify(ui.Start)
 			case sortType:
-				b.Width(cols.typeWidth).Justify(ui.Start)
+				cell.Width(cols.typeWidth).Justify(ui.Start)
 			case sortSize:
-				b.Width(colSize).Justify(ui.End)
+				cell.Width(colSize).Justify(ui.End)
 			case sortModified:
-				b.Width(colDate).Justify(ui.End)
+				cell.Width(colDate).Justify(ui.End)
 			}
+			cell.Children(func() {
+				b := ui.ButtonBase(c).Gap(t.Space(1)).AlignItems(ui.Center).
+					Padding(t.Space(1), 0).Cursor(ui.CursorPointer).Shrink(0)
+				b.Label("Sort by " + col.title)
+				b.OnClick(func() {
+					if a.order.sort == col.key {
+						a.order.ascending = !a.order.ascending
+					} else {
+						a.order.sort, a.order.ascending = col.key, defaultAscending(col.key)
+					}
+					a.tableKey = ""
+				})
+				b.Children(func() {
+					color := t.TextMuted
+					if on {
+						color = t.Text
+					}
+					// An end-aligned column leads with its arrow so the label still
+					// ends at the column's edge: an arrow after the label would
+					// shift every title 15px left of the values beneath it.
+					end := col.key == sortSize || col.key == sortModified
+					arrow := func() {
+						if !on {
+							return
+						}
+						icon := lucide.ArrowUp()
+						if !a.order.ascending {
+							icon = lucide.ArrowDown()
+						}
+						components.Icon(c, icon).Size(11, 11).Shrink(0).TextColor(color)
+					}
+					if end {
+						arrow()
+					}
+					components.Text(c, col.title).FontSize(11).FontWeight(500).
+						SingleLine().TextColor(color)
+					if !end {
+						arrow()
+					}
+				})
+			})
 		}
 		if cols.action {
 			ui.Box(c).Width(colAction).Shrink(0)
@@ -580,6 +629,7 @@ func (a *App) kindHeader(c *ui.Context, r artifactRow) {
 
 // selectKind chooses every artifact of one kind among those shown.
 func (a *App) selectKind(k scan.Kind) {
+	a.status = ""
 	for _, art := range a.shown {
 		if art.Kind == k {
 			a.selected[art.Path] = true
@@ -595,8 +645,13 @@ func (a *App) selectKind(k scan.Kind) {
 func (a *App) artifactRow(c *ui.Context, art scan.Artifact, cols columns) {
 	t := c.Theme()
 	chosen := a.selected[art.Path]
-	row := ui.Row(c).FillWidth().AlignItems(ui.Center).Padding(t.Space(2), cardPad).
-		MinHeight(rowHeight).Cursor(ui.CursorPointer)
+	// ButtonBase: the whole row is the hit target for the checkbox and has to
+	// be reachable and checkable from the keyboard, not only by a pointer.
+	row := ui.ButtonBase(c).FillWidth().MinWidth(0).Justify(ui.Start).
+		AlignItems(ui.Center).Padding(t.Space(2), cardPad).
+		MinHeight(rowHeight).Cursor(ui.CursorPointer).
+		Role(ui.RoleCheckBox).Checked(chosen).Label(artifactLabel(art)).
+		Transition(ui.ElementTransition{Colors: true, Duration: 120 * time.Millisecond})
 	switch {
 	case chosen:
 		row.Background(t.Selection)
@@ -625,8 +680,8 @@ func (a *App) artifactRow(c *ui.Context, art scan.Artifact, cols columns) {
 							TextColor(rowMuted(c, chosen)).SingleLine().Ellipsis("…").Shrink(1)
 					}
 				})
-				components.Text(c, art.Path).FontSize(11).
-					TextColor(rowMuted(c, chosen)).SingleLine().Ellipsis("…")
+				components.Text(c, elideMiddle(art.Path, 56)).FontSize(11).
+					TextColor(rowMuted(c, chosen)).SingleLine().Ellipsis("…").Tooltip(art.Path)
 			})
 		})
 		if cols.typeChip {
@@ -656,7 +711,7 @@ func (a *App) artifactRow(c *ui.Context, art scan.Artifact, cols columns) {
 							a.purgeOne(art.Path)
 						}
 					}
-					more := components.IconButton(c, lucide.Ellipsis(), "Row actions", components.IconButtonPlain)
+					more := components.IconButton(c, lucide.Ellipsis(), "Actions for "+artifactLabel(art), components.IconButtonPlain)
 					more.Menu(func(m *ui.Menu) {
 						if m.Item("Reveal in file manager").Chosen() {
 							a.Reveal(art.Path)
@@ -783,6 +838,7 @@ func (a *App) reclaimLabel(chosen int, total int64) string {
 // purgeOne asks to remove a single artifact by choosing only it and opening
 // the confirmation, so the row action and the footer action share one path.
 func (a *App) purgeOne(path string) {
+	a.status = ""
 	a.selected = map[string]bool{path: true}
 	a.confirm = true
 }
