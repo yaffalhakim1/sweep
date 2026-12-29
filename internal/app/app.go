@@ -152,6 +152,9 @@ type App struct {
 	// list is the artifact list's scroll and identity state, which MyGo
 	// keeps between frames.
 	list ui.ListState
+	// search is the handle of the toolbar's search field, so Ctrl+F can put
+	// the focus in it from anywhere in the window.
+	search ui.Handle
 	// order is the column layout and sort order of the artifact table.
 	order tableState
 	// tableRows are the rows the list is showing, rebuilt when the data or
@@ -208,6 +211,7 @@ func (a *App) Start() {
 // here rather than inside the walk means a folder that has been moved is
 // reported before any goroutine exists to race the state.
 func (a *App) StartScan() {
+	a.status = ""
 	roots := a.roots
 	if len(roots) == 0 {
 		if home, err := homeDir(); err == nil {
@@ -248,7 +252,6 @@ func (a *App) Scan() {
 		a.visited = 0
 		a.foundSoFar = 0
 		a.lastErr = nil
-		a.status = ""
 	})
 
 	// Progress is published at most five times a second. A per-directory

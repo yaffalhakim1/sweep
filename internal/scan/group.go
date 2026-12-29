@@ -60,6 +60,7 @@ func Filter(artifacts []Artifact, query string) []Artifact {
 	out := make([]Artifact, 0, len(artifacts))
 	for _, a := range artifacts {
 		if strings.Contains(strings.ToLower(a.Path), needle) ||
+			strings.Contains(strings.ToLower(TypeLabel(a)), needle) ||
 			strings.Contains(strings.ToLower(string(a.Kind)), needle) {
 			out = append(out, a)
 		}

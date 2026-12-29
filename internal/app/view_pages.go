@@ -55,6 +55,19 @@ func artifactLabel(a scan.Artifact) string {
 	return a.Path
 }
 
+// elideMiddle shortens a string in the middle, so a path keeps both the drive
+// it starts with and the folder that identifies it at the end. The view still
+// carries the full value in a tooltip.
+func elideMiddle(s string, max int) string {
+	r := []rune(s)
+	if max < 12 || len(r) <= max {
+		return s
+	}
+	keep := max - 1
+	head := keep / 2
+	return string(r[:head]) + "…" + string(r[len(r)-(keep-head):])
+}
+
 // plural writes a count with its noun.
 func plural(n int, one, many string) string {
 	if n == 1 {
@@ -195,12 +208,10 @@ func (a *App) empty(c *ui.Context, note string) {
 // It reads the same table the scan reads, so the page cannot describe rules
 // that are not in force.
 func (a *App) settingsPage(c *ui.Context) {
-	t := c.Theme()
 	a.targetCard(c)
 	a.appearanceCard(c)
 	a.rulesCard(c)
 	a.safetyCard(c)
-	_ = t
 }
 
 // targetCard shows and changes where the scan looks.
@@ -341,9 +352,9 @@ func (a *App) confirmDialog(c *ui.Context, chosen []scan.Artifact, total int64) 
 	}
 	result := components.AlertDialog(c, &a.confirm, components.AlertDialogOptions{
 		Title: fmt.Sprintf("Remove %s?", countLabel(len(chosen))),
-		Message: fmt.Sprintf("This permanently deletes %s of build output from %d folders. "+
+		Message: fmt.Sprintf("This permanently deletes %s of build output from %s. "+
 			"Your source code is not touched, but the next build will take longer.",
-			scan.HumanBytes(total), len(chosen)),
+			scan.HumanBytes(total), countLabel(len(chosen))),
 		ConfirmLabel: "Remove",
 		CancelLabel:  "Cancel",
 	})

@@ -45,6 +45,12 @@ func TestContrastAudit(t *testing.T) {
 			{"danger on surface", tm.Danger, tm.Surface, 4.5},
 			{"warning on surface", tm.Warning, tm.Surface, 4.5},
 			{"success on surface", tm.Success, tm.Surface, 4.5},
+			// The filter chip's count and the chosen chip's count are body
+			// text: the faded variants measured 3.69:1 and 3.94:1.
+			{"muted count on chip face", tm.TextMuted, tm.Text.Alpha(0.05).Over(tm.Surface), 4.5},
+			{"chosen count on accent", tm.AccentText, tm.Accent, 4.5},
+			// The sidebar's chosen badge sits on the pressed accent.
+			{"chosen badge count", tm.AccentText, tm.AccentPressed, 4.5},
 			// Decoration, not text.
 			{"scrollbar on surface", tm.Scrollbar, tm.Surface, 0},
 			{"border on canvas", tm.Border, tm.Background, 0},
@@ -54,6 +60,16 @@ func TestContrastAudit(t *testing.T) {
 			t.Logf("dark=%-5v %-28s %.2f:1", dark, p.name, got)
 			if p.minRatio > 0 && got < p.minRatio {
 				t.Errorf("dark=%v: %s is %.2f:1, under %.1f:1", dark, p.name, got, p.minRatio)
+			}
+		}
+		// A treemap tile's size is drawn in full ink over the kind's 10% tint;
+		// the kind colour itself stays on the dot, icon and border. The kind
+		// colour as text on that tint measured 3.83-4.40:1.
+		for _, k := range scan.Kinds {
+			tint := KindColor(dark, k).Alpha(0.10).Over(tm.Surface)
+			got := contrast(tm.Text, tint)
+			if got < 4.5 {
+				t.Errorf("dark=%v kind=%s: tile size %.2f:1 on its tint, under 4.5:1", dark, k, got)
 			}
 		}
 	}
